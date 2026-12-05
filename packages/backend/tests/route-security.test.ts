@@ -36,7 +36,7 @@ async function createInventoryTestApp() {
 }
 
 describe("co-located route security inventory", () => {
-	it("places GET /health private-health at index 0 and keeps complete metadata for all 195 routes", async () => {
+	it("places GET /health private-health at index 0 and keeps complete metadata for all 197 routes", async () => {
 		expect(CURRENT_ROUTE_SECURITY[0]).toEqual({
 			method: "GET",
 			path: "/health",
@@ -44,7 +44,7 @@ describe("co-located route security inventory", () => {
 			csrfRequired: false,
 			browserAllowed: false,
 		});
-		expect(CURRENT_ROUTE_SECURITY).toHaveLength(195);
+		expect(CURRENT_ROUTE_SECURITY).toHaveLength(197);
 
 		const { app } = await createInventoryTestApp();
 		assertRouteSecurityInventory(app.routes, CURRENT_ROUTE_SECURITY);
@@ -64,13 +64,13 @@ describe("co-located route security inventory", () => {
 
 	it("aggregates all 7 backend route groups plus auth and private runtime modules without gaps", () => {
 		expect(ORG_ADMIN_GROUP_ROUTE_SECURITY).toHaveLength(28);
-		expect(CATALOG_GROUP_ROUTE_SECURITY).toHaveLength(42);
+		expect(CATALOG_GROUP_ROUTE_SECURITY).toHaveLength(44);
 		expect(CUSTOMER_GROUP_ROUTE_SECURITY).toHaveLength(12);
 		expect(DIRECTORY_GROUP_ROUTE_SECURITY).toHaveLength(10);
 		expect(REGISTRATION_GROUP_ROUTE_SECURITY).toHaveLength(33);
 		expect(COMMERCE_GROUP_ROUTE_SECURITY).toHaveLength(38);
 		expect(VOLUNTEERS_GROUP_ROUTE_SECURITY).toHaveLength(20);
-		expect(API_ROUTE_SECURITY).toHaveLength(183);
+		expect(API_ROUTE_SECURITY).toHaveLength(185);
 		expect(AUTH_ROUTE_SECURITY).toHaveLength(3);
 		expect(PRIVATE_RUNTIME_ROUTE_SECURITY).toHaveLength(7);
 

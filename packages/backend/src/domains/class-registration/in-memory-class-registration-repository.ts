@@ -227,19 +227,25 @@ export class InMemoryClassRegistrationRepository
 					r.festivalId === festivalId &&
 					(festivalClassId === undefined ||
 						r.festivalClassId === festivalClassId) &&
-					r.state === "registered" &&
-					r.registeredAt !== null,
+					r.state === "registered",
 			)
-			.map((r) => ({
-				registrationId: r.id,
-				organizationId: r.organizationId,
-				festivalId: r.festivalId,
-				festivalClassId: r.festivalClassId,
-				parentCustomerId: r.parentCustomerId,
-				childId: r.childId,
-				state: "registered" as const,
-				registeredAt: r.registeredAt as string,
-			}));
+			.map((r) => {
+				if (r.registeredAt === null) {
+					throw new Error(
+						`Registered class registration ${r.id} is missing registeredAt.`,
+					);
+				}
+				return {
+					registrationId: r.id,
+					organizationId: r.organizationId,
+					festivalId: r.festivalId,
+					festivalClassId: r.festivalClassId,
+					parentCustomerId: r.parentCustomerId,
+					childId: r.childId,
+					state: "registered" as const,
+					registeredAt: r.registeredAt,
+				};
+			});
 	}
 
 	createDraft(

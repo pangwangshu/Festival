@@ -5,6 +5,7 @@ import type {
 	FestivalRecord,
 	SaveDailyRoomAssignmentInput,
 	SaveSchedulingAdjudicatorInput,
+	SchedulingCapacityCatalogClass,
 } from "@festival/common";
 import { AppError } from "../errors/app-error.js";
 import type { OrganizationRepository } from "../repo/organization-repository.js";
@@ -47,6 +48,17 @@ export class DailyRoomAssignmentService {
 		shortName: string,
 	): Promise<DailyRoomAssignmentsResponse> {
 		const festival = await this.requireFestival(organizationId, shortName);
+		return (await this.getScheduleWithCatalog(festival)).schedule;
+	}
+
+	async getScheduleWithCatalog(
+		festival: FestivalRecord,
+		includeInactive = false,
+	): Promise<{
+		schedule: DailyRoomAssignmentsResponse;
+		classes: SchedulingCapacityCatalogClass[];
+	}> {
+		const { organizationId } = festival;
 		const scope = { organizationId, festivalId: festival.id };
 		const [rooms, classes, divisions, subtypes, adjudicators, assignments] =
 			await Promise.all([
@@ -54,7 +66,7 @@ export class DailyRoomAssignmentService {
 				this.catalog.listFestivalClassConfigurations(
 					organizationId,
 					festival.id,
-					true,
+					!includeInactive,
 				),
 				this.catalog.listDivisions(organizationId),
 				this.catalog.listRegistrationCatalogValues(
@@ -70,25 +82,38 @@ export class DailyRoomAssignmentService {
 		const subtypeNames = new Map(
 			subtypes.map(({ id, displayName }) => [id, displayName]),
 		);
-		return {
+		const schedule: DailyRoomAssignmentsResponse = {
 			dates: festivalDates(festival),
 			rooms: rooms.map(({ id, name, pianoConfigurations }) => ({
 				id,
 				name,
 				pianoConfigurations,
 			})),
-			classes: classes.map(
-				({ id, displayName, divisionId, classSubtypeId }) => ({
+			classes: classes
+				.filter(({ isActive }) => isActive)
+				.map(({ id, displayName, divisionId, classSubtypeId }) => ({
 					id,
 					displayName,
 					divisionId,
 					classSubtypeId,
 					divisionName: divisionNames.get(divisionId),
 					classSubtypeName: subtypeNames.get(classSubtypeId),
-				}),
-			),
+				})),
 			adjudicators,
 			assignments,
+		};
+		return {
+			schedule,
+			classes: classes.map(
+				({ id, displayName, divisionId, classSubtypeId, isActive }) => ({
+					id,
+					displayName,
+					divisionId,
+					divisionName: divisionNames.get(divisionId),
+					classSubtypeName: subtypeNames.get(classSubtypeId),
+					isActive,
+				}),
+			),
 		};
 	}
 
@@ -157,7 +182,7 @@ export class DailyRoomAssignmentService {
 		};
 	}
 
-	private async requireFestival(organizationId: string, shortName: string) {
+	async requireFestival(organizationId: string, shortName: string) {
 		const festival = await this.catalog.findFestivalByShortName(
 			organizationId,
 			shortName,

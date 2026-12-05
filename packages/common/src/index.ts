@@ -26,6 +26,8 @@ export * from "./registration-report.js";
 export * from "./repertoire.js";
 export * from "./room.js";
 export * from "./rules.js";
+export * from "./scheduling-capacity.js";
+export * from "./scheduling-defaults.js";
 export * from "./schema-utils.js";
 export * from "./shopify.js";
 export * from "./tenant.js";

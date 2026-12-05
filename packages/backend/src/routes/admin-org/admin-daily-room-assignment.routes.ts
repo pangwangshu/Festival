@@ -1,6 +1,7 @@
 import {
 	SaveDailyRoomAssignmentInputSchema,
 	SaveSchedulingAdjudicatorInputSchema,
+	UpdateSchedulingCapacityConfigSchema,
 } from "@festival/common";
 import { Hono } from "hono";
 import {
@@ -10,6 +11,7 @@ import {
 	requireTenant,
 	requireTenantRole,
 } from "../../auth/tenant-context.js";
+import { AppError } from "../../errors/app-error.js";
 import {
 	type CoLocatedRouteSecurity,
 	defineRouteSecurity,
@@ -25,6 +27,7 @@ const BASE =
 const ADJUDICATORS = `${BASE}/adjudicators` as const;
 const ADJUDICATOR = `${ADJUDICATORS}/:adjudicatorId` as const;
 const ROOM_DAY = `${BASE}/:date/:roomId` as const;
+const CAPACITY = `${BASE}/capacity` as const;
 
 function adminRoute(method: CoLocatedRouteSecurity["method"], path: string) {
 	return defineRouteSecurity({
@@ -38,6 +41,8 @@ function adminRoute(method: CoLocatedRouteSecurity["method"], path: string) {
 
 export const ADMIN_DAILY_ROOM_ASSIGNMENT_ROUTE_SECURITY = [
 	adminRoute("GET", BASE),
+	adminRoute("GET", CAPACITY),
+	adminRoute("PUT", CAPACITY),
 	adminRoute("POST", ADJUDICATORS),
 	adminRoute("PUT", ADJUDICATOR),
 	adminRoute("PUT", ROOM_DAY),
@@ -52,6 +57,12 @@ export function buildAdminDailyRoomAssignmentRoutes({
 	const tenant = requireTenant(organizationService.repository);
 	const admin = requireTenantRole(["Admin"]);
 	const service = organizationService.dailyRoomAssignments;
+	function requireCapacityService() {
+		if (!organizationService.schedulingCapacity) {
+			throw new AppError("Scheduling capacity is unavailable.", 503);
+		}
+		return organizationService.schedulingCapacity;
+	}
 
 	return new Hono<{ Variables: Partial<ApiVariables> }>()
 		.get(BASE, auth, tenant, admin, (c) =>
@@ -61,6 +72,33 @@ export function buildAdminDailyRoomAssignmentRoutes({
 					c.req.param("festivalShortName"),
 				),
 			),
+		)
+		.get(CAPACITY, auth, tenant, admin, (c) =>
+			withAdminOrgJson(c, () =>
+				requireCapacityService().getCapacity(
+					getRequiredTenant(c).organization.id,
+					c.req.param("festivalShortName"),
+				),
+			),
+		)
+		.put(
+			CAPACITY,
+			auth,
+			tenant,
+			admin,
+			jsonValidator(UpdateSchedulingCapacityConfigSchema),
+			(c) =>
+				withAdminOrgJson(c, () => {
+					const { organization, identity } = getRequiredTenant(c);
+					return requireCapacityService().saveCapacity(
+						organization.id,
+						c.req.param("festivalShortName"),
+						{
+							...c.req.valid("json"),
+							actorUid: identity.uid,
+						},
+					);
+				}),
 		)
 		.post(
 			ADJUDICATORS,

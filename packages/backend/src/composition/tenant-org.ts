@@ -12,6 +12,8 @@ import {
 	type RoomRepository,
 } from "../rooms/room-repository.js";
 import { PostgresDailyRoomAssignmentRepository } from "../scheduling/postgres-daily-room-assignment-repository.js";
+import { PostgresSchedulingCapacityConfigRepository } from "../scheduling/scheduling-capacity-config-repository.js";
+import type { SchedulingCapacityRegistrationReader } from "../scheduling/scheduling-capacity-service.js";
 import type { AdminClassCatalogService } from "../services/admin-class-catalog.service.js";
 import { OrganizationService } from "../services/organization-service.js";
 
@@ -63,9 +65,15 @@ export function createTenantOrgComposition(params: {
 	repositories: TenantOrgRepositories;
 	adminClassCatalogService: AdminClassCatalogService;
 	commerceRepository: MembershipCommerceRepository;
+	classRegistrationService: SchedulingCapacityRegistrationReader;
 }): TenantOrgComposition {
-	const { env, repositories, adminClassCatalogService, commerceRepository } =
-		params;
+	const {
+		env,
+		repositories,
+		adminClassCatalogService,
+		commerceRepository,
+		classRegistrationService,
+	} = params;
 	const organizationService = new OrganizationService(
 		repositories.repository,
 		adminClassCatalogService,
@@ -75,6 +83,12 @@ export function createTenantOrgComposition(params: {
 		env.databaseSchema
 			? new PostgresDailyRoomAssignmentRepository(env.databaseSchema)
 			: undefined,
+		{
+			registrations: classRegistrationService,
+			configRepository: env.databaseSchema
+				? new PostgresSchedulingCapacityConfigRepository(env.databaseSchema)
+				: undefined,
+		},
 	);
 	return { ...repositories, organizationService };
 }

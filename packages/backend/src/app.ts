@@ -157,17 +157,11 @@ async function composeAppDependencies(
 		commerceRepository: commerceProjection.commerceRepository,
 		repertoireRepository,
 	});
-	const tenantOrg = createTenantOrgComposition({
-		env,
-		repositories: tenantOrgRepos,
-		adminClassCatalogService: catalogRepertoire.adminClassCatalogService,
-		commerceRepository: commerceProjection.commerceRepository,
-	});
 	const customerIdentity = createCustomerIdentityComposition({
 		options,
 		env,
 		repositories: customerRepos,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		secretKeyring: commerceProjection.secretKeyring,
 		commerceRepository: commerceProjection.commerceRepository,
 		checkoutRepository: checkoutRepos.checkoutRepository,
@@ -175,19 +169,26 @@ async function composeAppDependencies(
 	});
 	const teacherDirectory = createTeacherDirectoryComposition({
 		options,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		commerceRepository: commerceProjection.commerceRepository,
 	});
 	const classCheckout = createClassCheckoutComposition({
 		options,
 		repositories: checkoutRepos,
-		repository: tenantOrg.repository,
+		repository: tenantOrgRepos.repository,
 		customerAccountRepository: customerIdentity.customerAccountRepository,
 		commerceRepository: commerceProjection.commerceRepository,
 		repertoireRepository: catalogRepertoire.repertoireRepository,
 		secretKeyring: commerceProjection.secretKeyring,
 		publicMembershipProductService:
 			commerceProjection.publicMembershipProductService,
+	});
+	const tenantOrg = createTenantOrgComposition({
+		env,
+		repositories: tenantOrgRepos,
+		adminClassCatalogService: catalogRepertoire.adminClassCatalogService,
+		commerceRepository: commerceProjection.commerceRepository,
+		classRegistrationService: classCheckout.classRegistrationService,
 	});
 	const volunteersComms = await createVolunteersCommsComposition(options, env);
 	const cacheInvalidator =

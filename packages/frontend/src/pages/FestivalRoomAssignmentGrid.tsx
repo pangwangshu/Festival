@@ -1,14 +1,17 @@
 import type {
 	DailyRoomAssignmentDto,
 	DailyRoomAssignmentsResponse,
+	SchedulingCapacityResponse,
 } from "@festival/common";
 import { createMemo, For, Show } from "solid-js";
 import { Button } from "../components/Button.js";
+import { describeAssignmentHours } from "./room-assignment-summary.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 
 interface FestivalRoomAssignmentGridProps {
 	data: DailyRoomAssignmentsResponse;
+	capacity?: SchedulingCapacityResponse;
 	onEdit: (
 		room: Room,
 		date: string,
@@ -35,6 +38,15 @@ export function FestivalRoomAssignmentGrid(
 	const classes = createMemo(
 		() =>
 			new Map(props.data.classes.map((item) => [item.id, item.displayName])),
+	);
+	const codes = createMemo(
+		() =>
+			new Map(
+				props.capacity?.config.classRules.map((rule) => [
+					rule.classId,
+					rule.code,
+				]),
+			),
 	);
 
 	function unassignedNames(date: string) {
@@ -72,6 +84,12 @@ export function FestivalRoomAssignmentGrid(
 									{(date) => {
 										const assignment = () =>
 											assignments().get(cellKey(date, room.id));
+										const hours = () =>
+											describeAssignmentHours(
+												props.capacity?.config,
+												date,
+												room.id,
+											);
 										const judge = () => {
 											const item = assignment();
 											return item
@@ -82,6 +100,7 @@ export function FestivalRoomAssignmentGrid(
 										return (
 											<td>
 												<Button
+													id={`daily-room-assignment-${date}-${room.id}`}
 													type="button"
 													variant="secondary"
 													aria-label={
@@ -105,9 +124,18 @@ export function FestivalRoomAssignmentGrid(
 																{item()
 																	.classIds.map(
 																		(id) =>
-																			classes().get(id) ?? "Inactive class",
+																			codes().get(id) ??
+																			classes().get(id) ??
+																			"Inactive class",
 																	)
 																	.join(", ")}
+															</small>
+														)}
+													</Show>
+													<Show when={hours()}>
+														{(value) => (
+															<small>
+																{value().time} · {value().source}
 															</small>
 														)}
 													</Show>

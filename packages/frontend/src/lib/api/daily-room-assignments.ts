@@ -2,6 +2,8 @@ import type {
 	DailyRoomAssignmentDto,
 	DailyRoomAssignmentsResponse,
 	SchedulingAdjudicatorDto,
+	SchedulingCapacityConfig,
+	SchedulingCapacityResponse,
 } from "@festival/common";
 import { hc } from "hono/client";
 import type { CatalogRoutesType } from "../../../../backend/dist/routes/api-router.js";
@@ -33,6 +35,22 @@ export function dailyRoomAssignmentsApi(
 			rpcCall<DailyRoomAssignmentsResponse>(
 				endpoint.$get({ param: scope }),
 				"room assignments",
+			),
+		getCapacity: () =>
+			rpcCall<SchedulingCapacityResponse>(
+				endpoint.capacity.$get({ param: scope }),
+				"scheduling capacity",
+			),
+		saveCapacity: (
+			config: SchedulingCapacityConfig,
+			expectedRevision: number,
+		) =>
+			rpcCall<SchedulingCapacityResponse>(
+				endpoint.capacity.$put({
+					param: scope,
+					json: { config, expectedRevision },
+				}),
+				"save scheduling capacity",
 			),
 		saveAssignment: (
 			date: string,

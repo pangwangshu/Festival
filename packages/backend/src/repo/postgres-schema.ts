@@ -848,6 +848,16 @@ CREATE INDEX IF NOT EXISTS class_checkout_execution_events_intent_idx ON ${safeS
 			FOREIGN KEY (room_id, festival_id, organization_id) REFERENCES ${safeSchema}.rooms (id, festival_id, organization_id) ON DELETE CASCADE,
 			FOREIGN KEY (organization_id, festival_id, adjudicator_id) REFERENCES ${safeSchema}.scheduling_adjudicators (organization_id, festival_id, id) ON DELETE CASCADE
 		);
+		CREATE TABLE IF NOT EXISTS ${safeSchema}.scheduling_capacity_revisions (
+			organization_id TEXT NOT NULL,
+			festival_id TEXT NOT NULL,
+			revision INTEGER NOT NULL CHECK (revision > 0),
+			config JSONB NOT NULL CHECK (jsonb_typeof(config) = 'object'),
+			actor_uid TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (organization_id, festival_id, revision),
+			FOREIGN KEY (festival_id, organization_id) REFERENCES ${safeSchema}.festivals (id, organization_id) ON DELETE CASCADE
+		);
 		CREATE TABLE IF NOT EXISTS ${safeSchema}.room_piano_configurations (
 			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES ${safeSchema}.organizations (id) ON DELETE CASCADE,
 			festival_id TEXT NOT NULL REFERENCES ${safeSchema}.festivals (id) ON DELETE CASCADE,

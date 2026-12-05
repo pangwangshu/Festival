@@ -2491,6 +2491,44 @@ form.shopify-integration-card {
 	min-width: 0;
 }
 
+.room-assignment-summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: 0.75rem;
+	margin-block: 1rem;
+}
+
+.room-assignment-summary-card {
+	min-width: 0;
+	padding: 1rem;
+	border: 1px solid var(--bullet-panel-border);
+	border-radius: 12px;
+	background: var(--bullet-panel);
+}
+
+.room-assignment-summary-card p {
+	margin-block: 0.5rem 0;
+	color: var(--bullet-soft-ink);
+	font-size: 0.9rem;
+}
+
+.room-assignment-summary-label {
+	display: block;
+	margin-bottom: 0.35rem;
+	color: var(--bullet-soft-ink);
+	font-size: 0.74rem;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+.room-assignment-summary-value {
+	display: block;
+	color: var(--bullet-ink);
+	font-size: 1.55rem;
+	line-height: 1.1;
+}
+
 .room-assignments-grid {
 	width: 100%;
 	border-collapse: collapse;
@@ -2548,6 +2586,63 @@ form.shopify-integration-card {
 
 .assignment-class-checks input[type="checkbox"] {
 	width: auto;
+}
+
+.scheduling-capacity {
+	min-width: 0;
+}
+
+.scheduling-capacity-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.scheduling-capacity-table th,
+.scheduling-capacity-table td {
+	min-width: 6rem;
+	padding: 0.5rem;
+	text-align: left;
+	vertical-align: top;
+}
+
+.scheduling-capacity-table small {
+	display: block;
+	margin-top: 0.25rem;
+	font-weight: normal;
+}
+
+.scheduling-capacity-list {
+	min-width: 9rem;
+	margin-block: 0 0.5rem;
+	padding-inline-start: 1.25rem;
+}
+
+.scheduling-capacity-editor form > fieldset,
+.scheduling-capacity-editor-group {
+	display: grid;
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-editor-group > :is(h4, p),
+.scheduling-capacity-equipment > p {
+	margin: 0;
+}
+
+.scheduling-capacity-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: 0.75rem;
+}
+
+.scheduling-capacity-interval {
+	min-width: 0;
+	margin: 0;
+	padding: 0.75rem;
+}
+
+.scheduling-capacity-equipment {
+	display: grid;
+	gap: 0.5rem;
 }
 
 .classes-filter-bar {

@@ -1384,6 +1384,22 @@ CREATE TABLE orgs.scheduling_adjudicators (
 
 
 --
+-- Name: scheduling_capacity_revisions; Type: TABLE; Schema: orgs; Owner: -
+--
+
+CREATE TABLE orgs.scheduling_capacity_revisions (
+    organization_id text NOT NULL,
+    festival_id text NOT NULL,
+    revision integer NOT NULL,
+    config jsonb NOT NULL,
+    actor_uid text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT scheduling_capacity_revisions_config_check CHECK ((jsonb_typeof(config) = 'object'::text)),
+    CONSTRAINT scheduling_capacity_revisions_revision_check CHECK ((revision > 0))
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: orgs; Owner: -
 --
 
@@ -2592,6 +2608,14 @@ ALTER TABLE ONLY orgs.rooms
 
 ALTER TABLE ONLY orgs.scheduling_adjudicators
     ADD CONSTRAINT scheduling_adjudicators_pkey PRIMARY KEY (organization_id, festival_id, id);
+
+
+--
+-- Name: scheduling_capacity_revisions scheduling_capacity_revisions_pkey; Type: CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.scheduling_capacity_revisions
+    ADD CONSTRAINT scheduling_capacity_revisions_pkey PRIMARY KEY (organization_id, festival_id, revision);
 
 
 --
@@ -5086,6 +5110,14 @@ ALTER TABLE ONLY orgs.rooms
 
 ALTER TABLE ONLY orgs.scheduling_adjudicators
     ADD CONSTRAINT scheduling_adjudicators_festival_id_organization_id_fkey FOREIGN KEY (festival_id, organization_id) REFERENCES orgs.festivals(id, organization_id) ON DELETE CASCADE;
+
+
+--
+-- Name: scheduling_capacity_revisions scheduling_capacity_revisions_festival_id_organization_id_fkey; Type: FK CONSTRAINT; Schema: orgs; Owner: -
+--
+
+ALTER TABLE ONLY orgs.scheduling_capacity_revisions
+    ADD CONSTRAINT scheduling_capacity_revisions_festival_id_organization_id_fkey FOREIGN KEY (festival_id, organization_id) REFERENCES orgs.festivals(id, organization_id) ON DELETE CASCADE;
 
 
 --

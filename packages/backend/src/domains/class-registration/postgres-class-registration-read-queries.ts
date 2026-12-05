@@ -346,16 +346,23 @@ export async function querySchedulingEligibleRegistrations(
 		festival_class_id: string;
 		parent_customer_id: string;
 		child_id: string;
-		registered_at: string | Date;
+		registered_at: string | Date | null;
 	}>;
-	return rows.map((row) => ({
-		registrationId: row.id,
-		organizationId: row.organization_id,
-		festivalId: row.festival_id,
-		festivalClassId: row.festival_class_id,
-		parentCustomerId: row.parent_customer_id,
-		childId: row.child_id,
-		state: "registered",
-		registeredAt: toIso(row.registered_at),
-	}));
+	return rows.map((row) => {
+		if (row.registered_at === null) {
+			throw new Error(
+				`Registered class registration ${row.id} is missing registeredAt.`,
+			);
+		}
+		return {
+			registrationId: row.id,
+			organizationId: row.organization_id,
+			festivalId: row.festival_id,
+			festivalClassId: row.festival_class_id,
+			parentCustomerId: row.parent_customer_id,
+			childId: row.child_id,
+			state: "registered",
+			registeredAt: toIso(row.registered_at),
+		};
+	});
 }

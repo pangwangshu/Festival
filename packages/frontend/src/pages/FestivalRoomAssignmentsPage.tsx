@@ -9,9 +9,11 @@ import { AccessDeniedPanel } from "../components/AccessDeniedPanel.js";
 import { Button } from "../components/Button.js";
 import { ApiError } from "../lib/api/client.js";
 import { dailyRoomAssignmentsApi } from "../lib/api/daily-room-assignments.js";
-import { readSafeResource } from "../lib/readSafeResource.js";
 import { buildFestivalAdminPath } from "../lib/routes.js";
 import { FestivalRoomAssignmentGrid } from "./FestivalRoomAssignmentGrid.js";
+import { FestivalSchedulingCapacityPanel } from "./FestivalSchedulingCapacityPanel.js";
+import { RoomAssignmentHoursFieldset } from "./RoomAssignmentHoursFieldset.js";
+import { RoomAssignmentSummaryCards } from "./RoomAssignmentSummaryCards.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 type Editor =
@@ -36,10 +38,21 @@ export function FestivalRoomAssignmentsPage(props: {
 			props.slug,
 			props.festivalSlug,
 		);
+	const [capacityRefresh, setCapacityRefresh] = createSignal(0);
 	const [roomSetup, { mutate, refetch }] = createResource(user, async (admin) =>
 		(await api(admin)).list(),
 	);
-	const setup = () => readSafeResource(roomSetup);
+	const [
+		capacitySummary,
+		{ mutate: mutateCapacitySummary, refetch: refetchCapacitySummary },
+	] = createResource(
+		() => {
+			const admin = user();
+			return admin ? { admin, version: capacityRefresh() } : undefined;
+		},
+		async ({ admin }) => (await api(admin)).getCapacity(),
+	);
+	const setup = () => (roomSetup.error ? undefined : roomSetup.latest);
 	const adjudicators = createMemo(
 		() => new Map(setup()?.adjudicators.map((judge) => [judge.id, judge])),
 	);
@@ -50,6 +63,11 @@ export function FestivalRoomAssignmentsPage(props: {
 		buildFestivalAdminPath(props.slug, props.festivalSlug);
 
 	const [editor, setEditor] = createSignal<Editor>();
+	const [roomDayRequest, setRoomDayRequest] = createSignal<{
+		date: string;
+		roomId: string;
+		button: HTMLButtonElement;
+	}>();
 	const [adjudicatorId, setAdjudicatorId] = createSignal("");
 	const [name, setName] = createSignal("");
 	const [classIds, setClassIds] = createSignal<string[]>([]);
@@ -66,6 +84,12 @@ export function FestivalRoomAssignmentsPage(props: {
 		}
 		return draft?.adjudicator ? "Edit adjudicator" : "Add adjudicator";
 	};
+	const assignmentDraft = () => {
+		const draft = editor();
+		return draft?.mode === "assignment" ? draft : undefined;
+	};
+	const capacityData = () =>
+		capacitySummary.error ? undefined : capacitySummary.latest;
 
 	function openEditor(draft: Editor, button: HTMLButtonElement) {
 		opener = button;
@@ -89,9 +113,21 @@ export function FestivalRoomAssignmentsPage(props: {
 	}
 
 	function closeEditor() {
-		setEditor(undefined);
-		opener?.focus();
+		if (dialog.open) return;
+		const target = opener;
 		opener = undefined;
+		setEditor(undefined);
+		if (target) {
+			const button = target.isConnected
+				? target
+				: document.getElementById(target.id);
+			button?.focus();
+		}
+	}
+
+	function dismissEditor() {
+		dialog.close();
+		closeEditor();
 	}
 
 	function assignedElsewhere(draft: Editor | undefined, id: string) {
@@ -186,10 +222,14 @@ export function FestivalRoomAssignmentsPage(props: {
 				);
 				setNotice("Adjudicator saved.");
 			}
-			dialog.close();
+			setCapacityRefresh((version) => version + 1);
+			dismissEditor();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not save changes.");
-			if (err instanceof ApiError && err.status === 409) void refetch();
+			if (err instanceof ApiError && err.status === 409) {
+				void refetch();
+				setCapacityRefresh((version) => version + 1);
+			}
 		} finally {
 			setSaving(false);
 		}
@@ -221,6 +261,13 @@ export function FestivalRoomAssignmentsPage(props: {
 					{(data) => (
 						<>
 							<p role="status">{notice()}</p>
+							<RoomAssignmentSummaryCards
+								schedule={data()}
+								capacity={capacityData()}
+								loading={capacitySummary.loading}
+								failed={Boolean(capacitySummary.error)}
+								onRetry={() => void refetchCapacitySummary()}
+							/>
 							<Show when={data().dates.length === 0}>
 								<p>Add festival performance dates before making assignments.</p>
 							</Show>
@@ -236,6 +283,7 @@ export function FestivalRoomAssignmentsPage(props: {
 							<Show when={data().rooms.length > 0 && data().dates.length > 0}>
 								<FestivalRoomAssignmentGrid
 									data={data()}
+									capacity={capacityData()}
 									onEdit={(room, date, assignment, button) =>
 										openEditor(
 											{ mode: "assignment", room, date, assignment },
@@ -296,6 +344,16 @@ export function FestivalRoomAssignmentsPage(props: {
 					Back to Festival dashboard
 				</Button>
 			</section>
+			<Show when={user()}>
+				{(admin) => (
+					<FestivalSchedulingCapacityPanel
+						api={() => api(admin())}
+						refresh={capacityRefresh()}
+						roomDayRequest={roomDayRequest()}
+						onSave={(saved) => mutateCapacitySummary(saved)}
+					/>
+				)}
+			</Show>
 			<dialog
 				ref={dialog}
 				class="room-assignment-dialog panel"
@@ -390,15 +448,22 @@ export function FestivalRoomAssignmentsPage(props: {
 								</For>
 							</Show>
 						</fieldset>
+						<Show when={assignmentDraft()}>
+							{(draft) => (
+								<RoomAssignmentHoursFieldset
+									config={capacityData()?.config}
+									date={draft().date}
+									roomId={draft().room.id}
+									loading={capacitySummary.loading}
+									onEdit={setRoomDayRequest}
+								/>
+							)}
+						</Show>
 						<Show when={error()}>
 							<p role="alert">{error()}</p>
 						</Show>
 						<div class="actions">
-							<Button
-								type="button"
-								variant="secondary"
-								onClick={() => dialog.close()}
-							>
+							<Button type="button" variant="secondary" onClick={dismissEditor}>
 								Cancel
 							</Button>
 							<Show when={isExistingAssignment(editor())}>

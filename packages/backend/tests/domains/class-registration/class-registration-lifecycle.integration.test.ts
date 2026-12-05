@@ -238,6 +238,71 @@ async function seedCheckoutIntentForRegistration(
 
 describe("class-registration lifecycle integration (Postgres 17)", () => {
 	integrationTest(
+		"scheduling handoff surfaces missing registered timestamps without dropping confirmed rows",
+		async () => {
+			const ctx = await seedFixture();
+			try {
+				await sql.unsafe(
+					`INSERT INTO ${ctx.schema}.class_registrations
+				   (id, organization_id, festival_id, festival_class_id, parent_customer_id, child_id, state, registered_at)
+				 VALUES
+				   ('valid', $1, $2, $3, $5, $6, 'registered', '2026-01-02T00:00:00Z'),
+				   ('missing-time', $1, $2, $4, $5, $6, 'registered', NULL),
+				   ('waitlist', $1, $2, $3, $5, $7, 'waitlist', NULL),
+				   ('withdrawn', $1, $2, $3, $8, $9, 'withdrawn', '2026-01-01T00:00:00Z')`,
+					[
+						ctx.orgId,
+						ctx.festivalAId,
+						ctx.duetClassA1Id,
+						ctx.duetClassA2Id,
+						ctx.parentAId,
+						ctx.childA1Id,
+						ctx.childA2Id,
+						ctx.parentBId,
+						ctx.childB1Id,
+					],
+				);
+				expect(
+					await ctx.regRepo.listSchedulingEligibleRegistrations(
+						ctx.orgId,
+						ctx.festivalAId,
+						ctx.duetClassA1Id,
+					),
+				).toMatchObject([
+					{ registrationId: "valid", registeredAt: "2026-01-02T00:00:00.000Z" },
+				]);
+				await expect(
+					ctx.regRepo.listSchedulingEligibleRegistrations(
+						ctx.orgId,
+						ctx.festivalAId,
+					),
+				).rejects.toThrow(
+					"Registered class registration missing-time is missing registeredAt.",
+				);
+				await sql.unsafe(
+					`UPDATE ${ctx.schema}.class_registrations SET registered_at = '2026-01-03T00:00:00Z' WHERE id = 'missing-time'`,
+				);
+				expect(
+					(
+						await ctx.regRepo.listSchedulingEligibleRegistrations(
+							ctx.orgId,
+							ctx.festivalAId,
+						)
+					).map((row) => row.registrationId),
+				).toEqual(["valid", "missing-time"]);
+				expect(
+					await ctx.regRepo.listSchedulingEligibleRegistrations(
+						ctx.orgId,
+						ctx.festivalBId,
+					),
+				).toEqual([]);
+			} finally {
+				await resetPostgresFixture(ctx.schema);
+			}
+		},
+	);
+
+	integrationTest(
 		"collaborative defaults false, guards Draft creation/class-change, and blocks disabling collaborative across festivals until admin cleanup",
 		async () => {
 			const ctx = await seedFixture();

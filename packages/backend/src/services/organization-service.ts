@@ -31,6 +31,14 @@ import {
 	InMemoryDailyRoomAssignmentRepository,
 } from "../scheduling/daily-room-assignment-repository.js";
 import { DailyRoomAssignmentService } from "../scheduling/daily-room-assignment-service.js";
+import {
+	InMemorySchedulingCapacityConfigRepository,
+	type SchedulingCapacityConfigRepository,
+} from "../scheduling/scheduling-capacity-config-repository.js";
+import {
+	type SchedulingCapacityRegistrationReader,
+	SchedulingCapacityService,
+} from "../scheduling/scheduling-capacity-service.js";
 import type { AdminClassCatalogService } from "./admin-class-catalog.service.js";
 
 /** Base compatibility facade holding division, festival, and catalog delegators. */
@@ -271,6 +279,7 @@ class OrganizationCatalogServiceFacade {
 /** Compatibility facade delegating OrganizationService calls to S09 domain services. */
 export class OrganizationService extends OrganizationCatalogServiceFacade {
 	readonly dailyRoomAssignments: DailyRoomAssignmentService;
+	readonly schedulingCapacity?: SchedulingCapacityService;
 	private readonly tenantOrgService: TenantOrganizationService;
 	private readonly staffInviteService: OrganizationStaffInviteService;
 	private readonly ageConfigService: OrganizationAgeConfigService;
@@ -286,6 +295,10 @@ export class OrganizationService extends OrganizationCatalogServiceFacade {
 			"countConfirmedClassEntitlements"
 		>,
 		dailyRoomAssignmentRepository: DailyRoomAssignmentRepository = new InMemoryDailyRoomAssignmentRepository(),
+		capacity?: {
+			registrations: SchedulingCapacityRegistrationReader;
+			configRepository?: SchedulingCapacityConfigRepository;
+		},
 	) {
 		super(repository, adminClassCatalogService, options, commerce);
 		this.tenantOrgService = new TenantOrganizationService(
@@ -301,6 +314,14 @@ export class OrganizationService extends OrganizationCatalogServiceFacade {
 			roomRepository,
 			dailyRoomAssignmentRepository,
 		);
+		if (capacity) {
+			this.schedulingCapacity = new SchedulingCapacityService(
+				this.dailyRoomAssignments,
+				capacity.registrations,
+				capacity.configRepository ??
+					new InMemorySchedulingCapacityConfigRepository(),
+			);
+		}
 	}
 
 	bindCacheInvalidator(invalidator: DomainCacheInvalidator): void {
