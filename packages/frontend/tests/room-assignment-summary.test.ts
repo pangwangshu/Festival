@@ -13,6 +13,12 @@ import {
 	summarizeAssignmentCoverage,
 	withEffectiveSchedulingDates,
 } from "../src/pages/room-assignment-summary.js";
+import {
+	emptyHours,
+	roomDayClassIds,
+	updatedConfig,
+	useEffectiveDefaultHours,
+} from "../src/pages/scheduling-capacity-editor-state.js";
 
 const hall = { id: "hall", name: "Hall", pianoConfigurations: [] };
 const studio = { id: "studio", name: "Studio", pianoConfigurations: [] };
@@ -156,5 +162,92 @@ describe("room assignment summary", () => {
 		});
 		expect(data.schedule.dates).toEqual(["2027-04-13", "2027-04-14"]);
 		expect(effective.assignments).toEqual(data.schedule.assignments);
+	});
+
+	it("caps shared judge windows and checks equipment for explicitly eligible classes", () => {
+		const date = "2027-04-13";
+		const roomDays = [
+			{
+				date,
+				roomId: hall.id,
+				startTime: "07:00",
+				endTime: "13:00",
+				breaks: [{ startTime: "10:00", endTime: "10:10" }],
+				verifications: [verified()],
+			},
+			{
+				date,
+				roomId: studio.id,
+				startTime: "13:00",
+				endTime: "19:00",
+				breaks: [{ startTime: "16:00", endTime: "16:10" }],
+				verifications: [],
+			},
+		].map((row) => ({
+			...row,
+			dayType: "half" as const,
+			lunch: null,
+			blockedIntervals: [],
+			adjudicatorWindows: [
+				{
+					adjudicatorId: "judge",
+					startTime: row.startTime,
+					endTime: row.endTime,
+					classIds: ["solo"],
+				},
+			],
+		}));
+		const data = capacity({ classRules: [rule], roomDays }, [], [hall, studio]);
+		expect(summarizeAdjudicationMinutes(data)).toMatchObject({
+			staffedRoomDays: 2,
+			countedRoomDays: 2,
+			netMinutes: 440,
+			equipmentUnverifiedRoomDays: 1,
+		});
+	});
+
+	it("inherits a legacy default without retaining stale reservation windows and preserves explicit eligibility", () => {
+		const roomDay = {
+			...emptyHours(),
+			date: "2027-04-13",
+			roomId: hall.id,
+			useDefaultHours: true,
+			blockedIntervals: [],
+			verifications: [],
+			adjudicatorWindows: [
+				{
+					adjudicatorId: "judge",
+					startTime: "09:00",
+					endTime: "11:00",
+					classIds: ["solo"],
+				},
+			],
+		};
+		const result = useEffectiveDefaultHours(roomDay, hours);
+		expect(result.reservationWindows).toBeUndefined();
+		expect(result.lunch).toEqual(hours.lunch);
+		expect(roomDayClassIds(result, ["other"])).toEqual(["solo"]);
+		expect(
+			roomDayClassIds({ ...result, adjudicatorWindows: [] }, ["other"]),
+		).toEqual([]);
+		expect(
+			roomDayClassIds({ ...result, adjudicatorWindows: undefined }, ["other"]),
+		).toEqual(["other"]);
+		const base = capacity({
+			defaultHours: hours,
+			classRules: [rule],
+			roomDays: [],
+			transitionFormGapMinutes: 9,
+		});
+		const proposed = updatedConfig({
+			mode: "room",
+			base,
+			room: hall,
+			roomDay,
+			assignedClassIds: [],
+		});
+		expect(proposed.roomDays[0]).toEqual(result);
+		expect(proposed.transitionFormGapMinutes).toBe(9);
+		expect(base.config.roomDays).toEqual([]);
 	});
 });

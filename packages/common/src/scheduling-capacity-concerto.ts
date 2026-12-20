@@ -1,21 +1,75 @@
 import type { CapacityResource } from "./scheduling-capacity-resources.js";
 import {
-	DEFAULT_BETWEEN_CLASS_GAP_MINUTES,
+	ADJUDICATOR_DAY_BUDGET_MINUTES,
 	type schedulingSectionLimits,
 	schedulingSectionPartition,
 } from "./scheduling-defaults.js";
-
-const FORM_SECONDS = DEFAULT_BETWEEN_CLASS_GAP_MINUTES * 60;
 
 export interface EligibleResource {
 	resource: CapacityResource;
 	minutes: number;
 	maxEntries: number;
+	classIntervals: number[];
 }
 
 interface SectionTiming {
 	entrySeconds: number;
 	limits: ReturnType<typeof schedulingSectionLimits>;
+	formSeconds: number;
+}
+
+interface DayCandidate {
+	date: string;
+	adjudicatorId: string | null;
+	resources: EligibleResource[];
+	minutes: number;
+	maxEntries: number;
+	classIntervals: number[];
+}
+
+function dayCandidates(eligible: EligibleResource[]): DayCandidate[] {
+	const individual = eligible.map((item) => ({
+		date: item.resource.review.date,
+		adjudicatorId: item.resource.adjudicatorId,
+		resources: [item],
+		minutes: item.minutes,
+		maxEntries: item.maxEntries,
+		classIntervals: item.classIntervals,
+	}));
+	const byJudgeDay = new Map<string, DayCandidate[]>();
+	for (const candidate of individual) {
+		const key = JSON.stringify([candidate.date, candidate.adjudicatorId]);
+		const group = byJudgeDay.get(key) ?? [];
+		group.push(candidate);
+		byJudgeDay.set(key, group);
+	}
+	const combined: DayCandidate[] = [];
+	for (const candidates of byJudgeDay.values()) {
+		if (
+			candidates.length < 2 ||
+			!candidates.some(
+				({ resources }) => resources[0].resource.hasExplicitWindows,
+			)
+		)
+			continue;
+		combined.push({
+			date: candidates[0].date,
+			adjudicatorId: candidates[0].adjudicatorId,
+			resources: candidates.flatMap(({ resources }) => resources),
+			minutes: Math.min(
+				ADJUDICATOR_DAY_BUDGET_MINUTES,
+				candidates.reduce((sum, { minutes }) => sum + minutes, 0),
+			),
+			maxEntries: candidates.reduce(
+				(sum, { maxEntries }) => sum + maxEntries,
+				0,
+			),
+			classIntervals: candidates.flatMap(
+				({ classIntervals }) => classIntervals,
+			),
+		});
+	}
+	return [...individual, ...combined];
 }
 
 function previousDate(isoDate: string): string {
@@ -24,9 +78,31 @@ function previousDate(isoDate: string): string {
 	return date.toISOString().slice(0, 10);
 }
 
+export function hasTuesdayWednesdayPair(
+	eligible: EligibleResource[],
+	wednesday: string | null,
+): boolean {
+	if (!wednesday) return false;
+	const tuesday = previousDate(wednesday);
+	const tuesdayJudges = new Set(
+		eligible
+			.filter(({ resource }) => resource.review.date === tuesday)
+			.map(({ resource }) => resource.adjudicatorId),
+	);
+	return eligible.some(
+		({ resource }) =>
+			resource.review.date === wednesday &&
+			tuesdayJudges.has(resource.adjudicatorId),
+	);
+}
+
 function splitDayEntryCounts(
-	{ resource, minutes, maxEntries }: EligibleResource,
-	{ entrySeconds, limits }: SectionTiming,
+	{
+		classIntervals,
+		minutes,
+		maxEntries,
+	}: Pick<EligibleResource, "classIntervals" | "minutes" | "maxEntries">,
+	{ entrySeconds, limits, formSeconds }: SectionTiming,
 	confirmedCount: number,
 	needsFinalForm: boolean,
 ): Set<number> {
@@ -40,7 +116,7 @@ function splitDayEntryCounts(
 			entries,
 			limits,
 		);
-		const seconds = entries * entrySeconds + (minSections - 1) * FORM_SECONDS;
+		const seconds = entries * entrySeconds + (minSections - 1) * formSeconds;
 		if (seconds > budgetSeconds) break;
 		if (feasible) partitions.push({ entries, seconds });
 	}
@@ -49,7 +125,7 @@ function splitDayEntryCounts(
 	// trailing interval reserved. A reserved break cannot serve as that interval.
 	let withTrailing = new Map([[0, 0]]);
 	let withoutTrailing = new Map<number, number>();
-	for (const minutes of resource.availableIntervalMinutes) {
+	for (const minutes of classIntervals) {
 		const intervalSeconds = minutes * 60;
 		const nextWith = new Map(withTrailing);
 		const nextWithout = new Map(withoutTrailing);
@@ -57,7 +133,7 @@ function splitDayEntryCounts(
 			withTrailing,
 			withoutTrailing,
 		].entries()) {
-			const leadingSeconds = index === 0 ? 0 : FORM_SECONDS;
+			const leadingSeconds = index === 0 ? 0 : formSeconds;
 			for (const [priorEntries, priorSeconds] of priorCounts) {
 				for (const { entries, seconds } of partitions) {
 					const totalEntries = priorEntries + entries;
@@ -77,9 +153,9 @@ function splitDayEntryCounts(
 					}
 					if (totalSeconds < (nextWithout.get(totalEntries) ?? Infinity))
 						nextWithout.set(totalEntries, totalSeconds);
-					const withForm = totalSeconds + FORM_SECONDS;
+					const withForm = totalSeconds + formSeconds;
 					if (
-						intervalUsed + FORM_SECONDS <= intervalSeconds &&
+						intervalUsed + formSeconds <= intervalSeconds &&
 						withForm <= budgetSeconds &&
 						withForm < (nextWith.get(totalEntries) ?? Infinity)
 					) {
@@ -105,56 +181,69 @@ export function checkConcertoCapacity(
 	confirmedCount: number,
 	timing: SectionTiming,
 ) {
-	const singleDay = eligible.reduce(
+	const candidates = dayCandidates(eligible);
+	const singleDay = candidates.reduce(
 		(max, { minutes }) => Math.max(max, minutes),
 		0,
 	);
 	// Count partial days toward shared capacity only when they could be used in a split.
+	const singleDayCandidates = candidates.filter(
+		({ minutes, maxEntries }) =>
+			minutes * 60 >= demandSeconds && maxEntries >= confirmedCount,
+	);
 	const sharedResources = new Set(
-		eligible.filter(
-			({ minutes, maxEntries }) =>
-				minutes * 60 >= demandSeconds && maxEntries >= confirmedCount,
-		),
+		singleDayCandidates.flatMap(({ resources }) => resources),
+	);
+	let canFitAcrossRooms = singleDayCandidates.some(
+		({ resources }) => resources.length > 1,
 	);
 	let splitDays = 0;
 	let canFitSplit = false;
 	if (splitWednesday) {
 		const tuesday = previousDate(splitWednesday);
-		const tuesdayByJudge = new Map(
-			eligible
-				.filter(({ resource }) => resource.review.date === tuesday)
-				.map((item) => [item.resource.adjudicatorId, item]),
-		);
-		for (const wednesday of eligible) {
-			if (wednesday.resource.review.date !== splitWednesday) continue;
-			const before = tuesdayByJudge.get(wednesday.resource.adjudicatorId);
-			if (!before) continue;
-			const combinedMinutes = before.minutes + wednesday.minutes;
-			splitDays = Math.max(splitDays, combinedMinutes);
-			const minEntries = timing.limits.min;
-			if (before.maxEntries + wednesday.maxEntries < confirmedCount) continue;
-			const tuesdayCounts = splitDayEntryCounts(
-				before,
-				timing,
-				confirmedCount,
-				false,
-			);
-			const wednesdayCounts = splitDayEntryCounts(
-				wednesday,
-				timing,
-				confirmedCount,
-				true,
-			);
-			if (
-				[...tuesdayCounts].some(
-					(entries) =>
-						entries >= minEntries &&
-						wednesdayCounts.has(confirmedCount - entries),
-				)
-			) {
-				sharedResources.add(before);
-				sharedResources.add(wednesday);
-				canFitSplit = true;
+		const tuesdayResources = candidates.filter(({ date }) => date === tuesday);
+		for (const wednesday of candidates) {
+			if (wednesday.date !== splitWednesday) continue;
+			for (const before of tuesdayResources) {
+				if (before.adjudicatorId !== wednesday.adjudicatorId) continue;
+				const combinedMinutes = before.minutes + wednesday.minutes;
+				splitDays = Math.max(splitDays, combinedMinutes);
+				const minEntries = timing.limits.min;
+				if (before.maxEntries + wednesday.maxEntries < confirmedCount) continue;
+				// Multi-room windows have distinct placement boundaries. Keep the
+				// combined lower bound as an estimate until generation orders them.
+				if (before.resources.length > 1 || wednesday.resources.length > 1) {
+					if (combinedMinutes * 60 < demandSeconds - timing.formSeconds)
+						continue;
+					for (const item of [...before.resources, ...wednesday.resources])
+						sharedResources.add(item);
+					canFitSplit = true;
+					canFitAcrossRooms = true;
+					continue;
+				}
+				const tuesdayCounts = splitDayEntryCounts(
+					before,
+					timing,
+					confirmedCount,
+					false,
+				);
+				const wednesdayCounts = splitDayEntryCounts(
+					wednesday,
+					timing,
+					confirmedCount,
+					true,
+				);
+				if (
+					[...tuesdayCounts].some(
+						(entries) =>
+							entries >= minEntries &&
+							wednesdayCounts.has(confirmedCount - entries),
+					)
+				) {
+					sharedResources.add(before.resources[0]);
+					sharedResources.add(wednesday.resources[0]);
+					canFitSplit = true;
+				}
 			}
 		}
 	}
@@ -163,6 +252,7 @@ export function checkConcertoCapacity(
 		splitDays,
 		sharedResources: [...sharedResources],
 		canFitSplit,
+		canFitAcrossRooms,
 		canFitDemand: sharedResources.size > 0,
 	};
 }

@@ -9,6 +9,15 @@ import {
 } from "@festival/common";
 import { createMemo, For, Index, Show } from "solid-js";
 import { Button } from "../components/Button.js";
+import { SchedulingCapacityAdjudicatorWindowsEditor } from "./SchedulingCapacityAdjudicatorWindowsEditor.js";
+import {
+	SchedulingCapacityHoursEditor,
+	TimeIntervalFields,
+} from "./SchedulingCapacityHoursEditor.js";
+import {
+	roomDayClassIds,
+	useEffectiveDefaultHours,
+} from "./scheduling-capacity-editor-state.js";
 
 type Room = DailyRoomAssignmentsResponse["rooms"][number];
 type RoomDay = SchedulingCapacityConfig["roomDays"][number];
@@ -19,6 +28,8 @@ export function SchedulingCapacityRoomDayEditor(props: {
 	roomDay: RoomDay;
 	classes: readonly SchedulingCapacityCatalogClass[];
 	assignedClassIds: readonly string[];
+	assignedAdjudicatorId?: string;
+	adjudicators: readonly DailyRoomAssignmentsResponse["adjudicators"][number][];
 	classRules: readonly ClassRule[];
 	defaultHours?: SchedulingCapacityHours;
 	onChange: (roomDay: RoomDay) => void;
@@ -47,14 +58,10 @@ export function SchedulingCapacityRoomDayEditor(props: {
 		endTime: "",
 	});
 
-	function changeInterval(
-		key: "breaks" | "blockedIntervals",
-		index: number,
-		next: SchedulingCapacityInterval,
-	) {
+	function changeInterval(index: number, next: SchedulingCapacityInterval) {
 		props.onChange({
 			...props.roomDay,
-			[key]: props.roomDay[key].map((item, current) =>
+			blockedIntervals: props.roomDay.blockedIntervals.map((item, current) =>
 				current === index ? next : item,
 			),
 		});
@@ -80,10 +87,15 @@ export function SchedulingCapacityRoomDayEditor(props: {
 						type="checkbox"
 						checked={props.roomDay.useDefaultHours === true}
 						onChange={(event) =>
-							props.onChange({
-								...props.roomDay,
-								useDefaultHours: event.currentTarget.checked,
-							})
+							props.onChange(
+								useEffectiveDefaultHours(
+									{
+										...props.roomDay,
+										useDefaultHours: event.currentTarget.checked,
+									},
+									props.defaultHours,
+								),
+							)
 						}
 					/>
 					<span>Use festival default hours</span>
@@ -113,9 +125,7 @@ export function SchedulingCapacityRoomDayEditor(props: {
 							<TimeIntervalFields
 								label={`Unavailable interval ${index + 1}`}
 								interval={interval()}
-								onChange={(next) =>
-									changeInterval("blockedIntervals", index, next)
-								}
+								onChange={(next) => changeInterval(index, next)}
 							/>
 							<Button
 								type="button"
@@ -151,14 +161,24 @@ export function SchedulingCapacityRoomDayEditor(props: {
 					Add unavailable interval
 				</Button>
 			</div>
+			<SchedulingCapacityAdjudicatorWindowsEditor
+				roomDay={props.roomDay}
+				adjudicators={props.adjudicators}
+				classes={props.classes}
+				assignedAdjudicatorId={props.assignedAdjudicatorId}
+				assignedClassIds={props.assignedClassIds}
+				onChange={(adjudicatorWindows) =>
+					props.onChange({ ...props.roomDay, adjudicatorWindows })
+				}
+			/>
 			<div class="scheduling-capacity-editor-group">
 				<h4>Equipment verification</h4>
 				<p>Recorded pianos: {pianoDescription()}.</p>
 				<p>
-					Check the room and instruments against each assigned class's
+					Check the room and instruments against each eligible class's
 					requirements.
 				</p>
-				<For each={props.assignedClassIds}>
+				<For each={roomDayClassIds(props.roomDay, props.assignedClassIds)}>
 					{(classId) => {
 						const item = () => classes().get(classId);
 						const requirements = () => {
@@ -228,124 +248,6 @@ export function SchedulingCapacityRoomDayEditor(props: {
 				</For>
 			</div>
 		</>
-	);
-}
-
-export function SchedulingCapacityHoursEditor(props: {
-	hours: SchedulingCapacityHours;
-	onChange: (hours: SchedulingCapacityHours) => void;
-}) {
-	const emptyInterval = (): SchedulingCapacityInterval => ({
-		startTime: "",
-		endTime: "",
-	});
-	function changeDayType(dayType: SchedulingCapacityHours["dayType"]) {
-		props.onChange({
-			...props.hours,
-			dayType,
-			lunch: dayType === "full" ? (props.hours.lunch ?? emptyInterval()) : null,
-			breaks:
-				dayType === "full"
-					? [
-							props.hours.breaks[0] ?? emptyInterval(),
-							props.hours.breaks[1] ?? emptyInterval(),
-						]
-					: [props.hours.breaks[0] ?? emptyInterval()],
-		});
-	}
-	return (
-		<>
-			<label class="field">
-				<span>Day type</span>
-				<select
-					value={props.hours.dayType}
-					onChange={(event) =>
-						changeDayType(
-							event.currentTarget.value === "half" ? "half" : "full",
-						)
-					}
-				>
-					<option value="full">Full day</option>
-					<option value="half">Half day</option>
-				</select>
-			</label>
-			<TimeIntervalFields
-				label="Open hours"
-				interval={props.hours}
-				onChange={(interval) => props.onChange({ ...props.hours, ...interval })}
-			/>
-			<Show when={props.hours.dayType === "full"}>
-				<TimeIntervalFields
-					label="Lunch (30 minutes)"
-					interval={props.hours.lunch ?? emptyInterval()}
-					onChange={(lunch) => props.onChange({ ...props.hours, lunch })}
-				/>
-			</Show>
-			<Index each={props.hours.breaks}>
-				{(interval, index) => (
-					<TimeIntervalFields
-						label={
-							props.hours.dayType === "half"
-								? "Break (10 minutes)"
-								: index === 0
-									? "Break before lunch (10 minutes)"
-									: "Break after lunch (10 minutes)"
-						}
-						interval={interval()}
-						onChange={(next) =>
-							props.onChange({
-								...props.hours,
-								breaks: props.hours.breaks.map((item, current) =>
-									current === index ? next : item,
-								),
-							})
-						}
-					/>
-				)}
-			</Index>
-		</>
-	);
-}
-
-function TimeIntervalFields(props: {
-	label: string;
-	interval: SchedulingCapacityInterval;
-	onChange: (interval: SchedulingCapacityInterval) => void;
-}) {
-	return (
-		<fieldset class="scheduling-capacity-interval">
-			<legend>{props.label}</legend>
-			<div class="scheduling-capacity-fields">
-				<label class="field">
-					<span>Start time</span>
-					<input
-						type="time"
-						required
-						value={props.interval.startTime}
-						onInput={(event) =>
-							props.onChange({
-								startTime: event.currentTarget.value,
-								endTime: props.interval.endTime,
-							})
-						}
-					/>
-				</label>
-				<label class="field">
-					<span>End time</span>
-					<input
-						type="time"
-						required
-						value={props.interval.endTime}
-						onInput={(event) =>
-							props.onChange({
-								startTime: props.interval.startTime,
-								endTime: event.currentTarget.value,
-							})
-						}
-					/>
-				</label>
-			</div>
-		</fieldset>
 	);
 }
 

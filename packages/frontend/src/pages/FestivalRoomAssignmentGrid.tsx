@@ -136,6 +136,16 @@ export function FestivalRoomAssignmentGrid(
 														{(value) => (
 															<small>
 																{value().time} · {value().source}
+																<Show
+																	when={
+																		value().adjudicatorWindowCount !== undefined
+																	}
+																>
+																	<br />
+																	Generation uses{" "}
+																	{value().adjudicatorWindowCount} timed
+																	adjudicator windows.
+																</Show>
 															</small>
 														)}
 													</Show>
@@ -150,7 +160,7 @@ export function FestivalRoomAssignmentGrid(
 				</tbody>
 				<tfoot>
 					<tr>
-						<th scope="row">Unassigned adjudicators</th>
+						<th scope="row">Unassigned in daily assignments</th>
 						<For each={props.data.dates}>
 							{(date) => <td>{unassignedNames(date) || "None"}</td>}
 						</For>

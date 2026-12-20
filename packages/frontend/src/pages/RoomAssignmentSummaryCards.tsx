@@ -51,7 +51,8 @@ export function RoomAssignmentSummaryCards(props: {
 				<strong class="room-assignment-summary-value">{minutesLabel()}</strong>
 				<p>
 					Estimated from validated hours for staffed room-days, after lunch,
-					breaks, and unavailable time; each room-day is counted once.
+					breaks, and unavailable time, with the daily adjudicator budget
+					applied.
 				</p>
 				<Show when={props.loading}>
 					<p role="status">
@@ -82,7 +83,9 @@ export function RoomAssignmentSummaryCards(props: {
 				</Show>
 			</div>
 			<div class="room-assignment-summary-card">
-				<span class="room-assignment-summary-label">Assignment coverage</span>
+				<span class="room-assignment-summary-label">
+					Daily assignment coverage
+				</span>
 				<strong class="room-assignment-summary-value">
 					<Show when={coverage().totalRoomDays} fallback="—">
 						{(total) => {
@@ -91,7 +94,10 @@ export function RoomAssignmentSummaryCards(props: {
 						}}
 					</Show>
 				</strong>
-				<p>Unique room-days with a listed adjudicator.</p>
+				<p>
+					Unique room-days with a daily assignment. Timed generation windows
+					appear in the capacity report.
+				</p>
 			</div>
 		</section>
 	);

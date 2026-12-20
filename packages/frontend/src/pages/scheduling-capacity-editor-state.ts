@@ -14,7 +14,10 @@ export type Editor =
 			base: SchedulingCapacityResponse;
 			settings: Pick<
 				SchedulingCapacityConfig,
-				"festivalDates" | "wednesdayDeadline"
+				| "festivalDates"
+				| "wednesdayDeadline"
+				| "accompanistGapMinutes"
+				| "transitionFormGapMinutes"
 			>;
 	  }
 	| {
@@ -32,6 +35,7 @@ export type Editor =
 			mode: "room";
 			base: SchedulingCapacityResponse;
 			assignedClassIds: string[];
+			assignedAdjudicatorId?: string;
 			room: DailyRoomAssignmentsResponse["rooms"][number];
 			roomDay: RoomDay;
 	  };
@@ -55,11 +59,15 @@ export function emptyHours(): SchedulingCapacityHours {
 		startTime: "",
 		endTime: "",
 		dayType: "full",
-		lunch: { startTime: "", endTime: "" },
-		breaks: [
-			{ startTime: "", endTime: "" },
-			{ startTime: "", endTime: "" },
-		],
+		lunch: null,
+		breaks: [],
+		reservationWindows: {
+			lunch: { startTime: "11:45", endTime: "12:30" },
+			breaks: [
+				{ startTime: "", endTime: "" },
+				{ startTime: "", endTime: "" },
+			],
+		},
 	};
 }
 
@@ -79,12 +87,29 @@ export function roomDraft(editor: Editor | undefined) {
 	return editor?.mode === "room" ? editor : undefined;
 }
 
+export function roomDayClassIds(
+	roomDay: RoomDay | undefined,
+	assignedClassIds: readonly string[],
+): readonly string[] {
+	return roomDay?.adjudicatorWindows === undefined
+		? assignedClassIds
+		: [
+				...new Set(
+					roomDay.adjudicatorWindows.flatMap((window) => window.classIds),
+				),
+			];
+}
+
 export function useEffectiveDefaultHours(
 	roomDay: RoomDay,
 	defaultHours: SchedulingCapacityHours | undefined,
 ): RoomDay {
 	return roomDay.useDefaultHours && defaultHours
-		? { ...roomDay, ...defaultHours }
+		? {
+				...roomDay,
+				...defaultHours,
+				reservationWindows: defaultHours.reservationWindows,
+			}
 		: roomDay;
 }
 

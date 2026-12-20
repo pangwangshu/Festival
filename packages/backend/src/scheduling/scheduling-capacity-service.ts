@@ -1,10 +1,12 @@
 import {
 	evaluateSchedulingCapacity,
 	type FestivalRecord,
+	resolveSchedulingReservations,
 	type SchedulingCapacityConfig,
 	type SchedulingCapacityHours,
 	type SchedulingCapacityInput,
 	type SchedulingCapacityResponse,
+	schedulingAdjudicatorWindowIssues,
 	schedulingCapacityDateIssues,
 	schedulingCapacityHoursIssue,
 } from "@festival/common";
@@ -86,6 +88,7 @@ function hoursKey(hours: SchedulingCapacityHours): string {
 		hours.dayType,
 		hours.lunch ? [hours.lunch.startTime, hours.lunch.endTime] : null,
 		hours.breaks.map(({ startTime, endTime }) => [startTime, endTime]).sort(),
+		hours.reservationWindows,
 	]);
 }
 
@@ -105,26 +108,56 @@ function validateChangedHours(
 		if (issue)
 			throw new AppError(`Festival default hours. ${issue.message}`, 400);
 	}
-	const oldOverrides = new Map(
-		previous.roomDays
-			.filter((row) => !row.useDefaultHours)
-			.map((row) => [JSON.stringify([row.date, row.roomId]), hoursKey(row)]),
+	const oldRows = new Map(
+		previous.roomDays.map((row) => [
+			JSON.stringify([row.date, row.roomId]),
+			row,
+		]),
 	);
 	for (const row of config.roomDays) {
-		if (
-			row.useDefaultHours ||
-			oldOverrides.get(JSON.stringify([row.date, row.roomId])) === hoursKey(row)
-		)
-			continue;
-		const issue = schedulingCapacityHoursIssue(row);
-		if (issue) {
+		const old = oldRows.get(JSON.stringify([row.date, row.roomId]));
+		const changedOverride =
+			!row.useDefaultHours &&
+			(!old || old.useDefaultHours || hoursKey(old) !== hoursKey(row));
+		const changedRoomDay =
+			changedOverride ||
+			!old ||
+			Boolean(old.useDefaultHours) !== Boolean(row.useDefaultHours) ||
+			JSON.stringify(old.blockedIntervals) !==
+				JSON.stringify(row.blockedIntervals);
+		if (!changedRoomDay) continue;
+		const issue = changedOverride ? schedulingCapacityHoursIssue(row) : null;
+		const effectiveHours = row.useDefaultHours ? config.defaultHours : row;
+		// Default-only edits still surface inherited conflicts in the preview.
+		// Direct room-day edits must leave its flexible reservations feasible.
+		const reservationConflict =
+			effectiveHours?.reservationWindows &&
+			!resolveSchedulingReservations(effectiveHours, row.blockedIntervals);
+		if (issue || reservationConflict) {
 			const room = resources.schedule.rooms.find(({ id }) => id === row.roomId);
 			throw new AppError(
-				`${room?.name ?? row.roomId} on ${row.date}. ${issue.message}`,
+				`${room?.name ?? row.roomId} on ${row.date}. ${issue?.message ?? "Lunch and breaks must fit around unavailable times."}`,
 				400,
 			);
 		}
 	}
+}
+
+function validateChangedAdjudicatorWindows(
+	proposed: SchedulingCapacityInput,
+	previous: SchedulingCapacityConfig,
+) {
+	// A qualification or daily assignment may have changed since the last save.
+	// Surface existing conflicts in the report while allowing unrelated repairs.
+	const existing = new Set(
+		schedulingAdjudicatorWindowIssues({ ...proposed, config: previous }).map(
+			({ code, message }) => JSON.stringify([code, message]),
+		),
+	);
+	const issue = schedulingAdjudicatorWindowIssues(proposed).find(
+		({ code, message }) => !existing.has(JSON.stringify([code, message])),
+	);
+	if (issue) throw new AppError(issue.message, 400);
 }
 
 export class SchedulingCapacityService {
@@ -205,6 +238,7 @@ export class SchedulingCapacityService {
 			...resources,
 			config: input.config,
 		};
+		validateChangedAdjudicatorWindows(proposed, current.config);
 		return {
 			scope,
 			response: {

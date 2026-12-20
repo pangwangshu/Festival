@@ -1,6 +1,9 @@
 import {
+	ADJUDICATOR_DAY_BUDGET_MINUTES,
 	effectiveSchedulingDates,
+	effectiveSchedulingGaps,
 	isWednesdayDate,
+	PERFORMER_TRANSITION_SECONDS,
 	type SchedulingCapacityConfig,
 } from "@festival/common";
 import { For } from "solid-js";
@@ -8,7 +11,10 @@ import { Button } from "../components/Button.js";
 
 type DateSettings = Pick<
 	SchedulingCapacityConfig,
-	"festivalDates" | "wednesdayDeadline"
+	| "festivalDates"
+	| "wednesdayDeadline"
+	| "accompanistGapMinutes"
+	| "transitionFormGapMinutes"
 >;
 
 export function SchedulingCapacityDatesEditor(props: {
@@ -29,6 +35,7 @@ export function SchedulingCapacityDatesEditor(props: {
 			roomDays: [],
 			...props.settings,
 		}).filter(isWednesdayDate);
+	const gaps = () => effectiveSchedulingGaps(props.settings);
 
 	function changeRange(festivalDates: DateSettings["festivalDates"]) {
 		const wednesdayDeadline = props.settings.wednesdayDeadline;
@@ -38,6 +45,7 @@ export function SchedulingCapacityDatesEditor(props: {
 				festivalDates.startDate <= wednesdayDeadline &&
 				wednesdayDeadline <= festivalDates.endDate);
 		props.onChange({
+			...props.settings,
 			festivalDates,
 			wednesdayDeadline: withinRange ? wednesdayDeadline : undefined,
 		});
@@ -107,6 +115,46 @@ export function SchedulingCapacityDatesEditor(props: {
 					</For>
 				</select>
 			</label>
+			<h4>Generation gaps</h4>
+			<div class="scheduling-capacity-fields">
+				<label class="field">
+					<span>Accompanist gap (minutes)</span>
+					<input
+						type="number"
+						min="1"
+						step="1"
+						required
+						value={gaps().accompanistGapMinutes}
+						onInput={(event) =>
+							props.onChange({
+								...props.settings,
+								accompanistGapMinutes: event.currentTarget.valueAsNumber,
+							})
+						}
+					/>
+				</label>
+				<label class="field">
+					<span>Transition and staff form gap (minutes)</span>
+					<input
+						type="number"
+						min="1"
+						step="1"
+						required
+						value={gaps().transitionFormGapMinutes}
+						onInput={(event) =>
+							props.onChange({
+								...props.settings,
+								transitionFormGapMinutes: event.currentTarget.valueAsNumber,
+							})
+						}
+					/>
+				</label>
+			</div>
+			<p>
+				Fixed scheduling policies: {PERFORMER_TRANSITION_SECONDS} seconds per
+				performer transition and a maximum {ADJUDICATOR_DAY_BUDGET_MINUTES}{" "}
+				minutes per adjudicator per day.
+			</p>
 		</>
 	);
 }

@@ -46,6 +46,7 @@ const classRule = v.pipe(
 		playingMinutes: minutes,
 		oralMinutes: minutes,
 		sectionLimits: v.optional(sectionLimits),
+		maxSectionsPerPlacementGroup: v.optional(v.nullable(sectionSize)),
 		requiredPianoType: v.nullable(v.picklist(PIANO_TYPES)),
 		minimumPianoCount: v.pipe(
 			v.number(),
@@ -79,12 +80,24 @@ const classRule = v.pipe(
 	),
 );
 
+const reservationWindow = v.pipe(
+	interval,
+	v.check(
+		({ startTime, endTime }) => startTime <= endTime,
+		"The earliest reservation start must be on or before the latest start.",
+	),
+);
+const reservationWindows = v.strictObject({
+	lunch: v.nullable(reservationWindow),
+	breaks: v.pipe(v.array(reservationWindow), v.maxLength(2)),
+});
 const hoursFields = {
 	startTime: timeOfDay,
 	endTime: timeOfDay,
 	dayType: v.picklist(SCHEDULING_DAY_TYPES),
 	lunch: v.nullable(interval),
 	breaks: v.pipe(v.array(interval), v.maxLength(2)),
+	reservationWindows: v.optional(reservationWindows),
 };
 const defaultHours = v.strictObject(hoursFields);
 const festivalDates = v.pipe(
@@ -97,12 +110,32 @@ const festivalDates = v.pipe(
 		"The festival start date must be on or before the end date.",
 	),
 );
+const adjudicatorWindow = v.pipe(
+	v.strictObject({
+		adjudicatorId: nonEmptyText("Adjudicator ID", 200),
+		startTime: timeOfDay,
+		endTime: timeOfDay,
+		classIds: v.pipe(
+			v.array(nonEmptyText("Catalog class ID", 200)),
+			v.minLength(1, "Select at least one eligible class."),
+			v.check(
+				(ids) => new Set(ids).size === ids.length,
+				"Select each eligible class once.",
+			),
+		),
+	}),
+	v.check(
+		({ startTime, endTime }) => startTime < endTime,
+		"Adjudicator windows must have increasing start and end times.",
+	),
+);
 const roomDay = v.strictObject({
 	date: calendarDateSchema,
 	roomId: nonEmptyText("Room ID", 200),
 	...hoursFields,
 	useDefaultHours: v.optional(v.boolean()),
 	blockedIntervals: v.array(interval),
+	adjudicatorWindows: v.optional(v.array(adjudicatorWindow)),
 	verifications: v.pipe(
 		v.array(
 			v.strictObject({
@@ -120,6 +153,8 @@ const roomDay = v.strictObject({
 
 export const SchedulingCapacityConfigSchema = v.pipe(
 	v.strictObject({
+		accompanistGapMinutes: v.optional(sectionSize),
+		transitionFormGapMinutes: v.optional(sectionSize),
 		defaultHours: v.optional(defaultHours),
 		festivalDates: v.optional(festivalDates),
 		wednesdayDeadline: v.optional(
@@ -177,6 +212,12 @@ export type SchedulingCapacityClassRule = v.InferOutput<typeof classRule>;
 export type SchedulingCapacityRoomDay = v.InferOutput<typeof roomDay>;
 export type SchedulingCapacityHours = v.InferOutput<typeof defaultHours>;
 export type SchedulingCapacityInterval = v.InferOutput<typeof interval>;
+export type SchedulingCapacityReservationWindows = v.InferOutput<
+	typeof reservationWindows
+>;
+export type SchedulingCapacityAdjudicatorWindow = v.InferOutput<
+	typeof adjudicatorWindow
+>;
 export type SchedulingCapacityConfig = v.InferOutput<
 	typeof SchedulingCapacityConfigSchema
 >;
@@ -213,6 +254,7 @@ export interface SchedulingCapacityEligibleRoomDay {
 export interface SchedulingCapacityRoomReview
 	extends SchedulingCapacityEligibleRoomDay {
 	adjudicatorName: string | null;
+	adjudicatorMinutes?: { adjudicatorId: string; usableMinutes: number }[];
 	rawMinutes: number;
 	blockedMinutes: number;
 	breakAndLunchMinutes: number;

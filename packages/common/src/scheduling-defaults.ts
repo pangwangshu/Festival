@@ -88,6 +88,7 @@ export const SCHEDULING_CLASS_DEFAULTS: readonly SchedulingClassDefault[] = [
 export const PERFORMER_TRANSITION_SECONDS = 90;
 export const ADJUDICATOR_DAY_BUDGET_MINUTES = 440;
 export const DEFAULT_BETWEEN_CLASS_GAP_MINUTES = 7;
+export const DEFAULT_ACCOMPANIST_GAP_MINUTES = 7;
 export const FULL_DAY_LUNCH_MINUTES = 30;
 export const LONG_BREAK_MINUTES = 10;
 

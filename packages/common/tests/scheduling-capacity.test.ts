@@ -184,6 +184,280 @@ function addStudioClass(
 const issueCodes = (issues: readonly { code: string }[] | undefined) =>
 	issues?.map(({ code }) => code) ?? [];
 
+describe("generation configuration capacity estimates", () => {
+	it("uses the configured transition/form gap independently of the accompanist gap", () => {
+		const input = inputFor();
+		input.confirmedCounts[concerto.id] = 4;
+		input.config.transitionFormGapMinutes = 11;
+		input.config.accompanistGapMinutes = 25;
+		expect(evaluateSchedulingCapacity(input).classes[0].estimatedSeconds).toBe(
+			128 * 60,
+		);
+	});
+
+	it("uses the configured transition gap inside a Tuesday/Wednesday split", () => {
+		const input = inputFor([tuesday, wednesday]);
+		input.confirmedCounts[concerto.id] = 6;
+		input.config.classRules = [{ ...concertoRule, allowTueWedSplit: true }];
+		input.config.roomDays = input.config.roomDays.map((day) => ({
+			...day,
+			endTime: day.date === tuesday ? "10:33" : "09:45",
+			dayType: "half",
+			lunch: null,
+			breaks: [
+				day.date === tuesday
+					? { startTime: "10:23", endTime: "10:33" }
+					: { startTime: "09:35", endTime: "09:45" },
+			],
+		}));
+		expect(
+			issueCodes(evaluateSchedulingCapacity(input).classes[0].issues),
+		).not.toContain("insufficient-class-capacity");
+		input.config.transitionFormGapMinutes = 8;
+		expect(
+			issueCodes(evaluateSchedulingCapacity(input).classes[0].issues),
+		).toContain("insufficient-class-capacity");
+	});
+
+	it("reviews multiple configured Concerto placement groups across eligible days", () => {
+		const input = inputFor([tuesday, wednesday]);
+		input.confirmedCounts[concerto.id] = 26;
+		expect(
+			issueCodes(evaluateSchedulingCapacity(input).classes[0].issues),
+		).toContain("insufficient-class-capacity");
+		input.config.classRules = [
+			{ ...concertoRule, maxSectionsPerPlacementGroup: 2 },
+		];
+		const report = evaluateSchedulingCapacity(input);
+		expect(issueCodes(report.classes[0].issues)).toContain(
+			"placement-group-estimate",
+		);
+		expect(issueCodes(report.classes[0].issues)).not.toContain(
+			"insufficient-class-capacity",
+		);
+	});
+
+	it("does not discount form time for a finite grouping without matching Tuesday and Wednesday adjudicators", () => {
+		const input = inputFor([wednesday]);
+		input.confirmedCounts[concerto.id] = 4;
+		input.config.classRules = [
+			{
+				...concertoRule,
+				maxSectionsPerPlacementGroup: 2,
+				allowTueWedSplit: true,
+			},
+		];
+		expect(evaluateSchedulingCapacity(input).classes[0].estimatedSeconds).toBe(
+			120 * 60,
+		);
+	});
+
+	it("reserves a feasible flexible lunch and breaks around unavailable intervals", () => {
+		const input = inputFor();
+		input.config.roomDays[0].reservationWindows = {
+			lunch: { startTime: "11:45", endTime: "12:30" },
+			breaks: [
+				{ startTime: "10:00", endTime: "10:45" },
+				{ startTime: "14:30", endTime: "15:30" },
+			],
+		};
+		input.config.roomDays[0].blockedIntervals = [
+			{ startTime: "10:00", endTime: "10:30" },
+		];
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.roomDays[0]).toMatchObject({
+			usableMinutes: 430,
+			blockedMinutes: 30,
+			breakAndLunchMinutes: 50,
+		});
+		expect(issueCodes(report.roomDays[0].issues)).toContain(
+			"flexible-reservation-estimate",
+		);
+	});
+
+	it("combines non-overlapping windows with different eligible classes under one judge's daily budget", () => {
+		const input = inputFor();
+		input.classes.push(solo);
+		input.schedule.classes.push({ ...solo, classSubtypeId: "solo" });
+		input.schedule.adjudicators[0].qualifiedClassIds.push(solo.id);
+		input.config.classRules.push(soloRule);
+		input.confirmedCounts = { [concerto.id]: 4, [solo.id]: 4 };
+		const day = withVerification(
+			input.config.roomDays[0],
+			hall,
+			solo,
+			soloRule,
+		);
+		day.adjudicatorWindows = [
+			{
+				adjudicatorId: "judge",
+				startTime: "08:30",
+				endTime: "11:30",
+				classIds: [concerto.id],
+			},
+			{
+				adjudicatorId: "judge",
+				startTime: "12:30",
+				endTime: "16:30",
+				classIds: [solo.id],
+			},
+		];
+		input.config.roomDays[0] = day;
+		const report = evaluateSchedulingCapacity(input);
+		expect(
+			report.classes.map(
+				({ eligibleCapacityMinutes }) => eligibleCapacityMinutes,
+			),
+		).toEqual([170, 230]);
+		expect(report.roomDays[0].usableMinutes).toBe(400);
+		expect(report.roomDays[0].adjudicatorMinutes).toEqual([
+			{ adjudicatorId: "judge", usableMinutes: 400 },
+		]);
+		expect(report.divisions[0].eligibleCapacityMinutes).toBe(400);
+		expect(issueCodes(report.issues)).not.toContain("shared-capacity-exceeded");
+	});
+
+	it("aggregates separate same-judge windows for an unsplit group but does not join window boundaries for a section", () => {
+		const input = inputFor();
+		input.confirmedCounts[concerto.id] = 4;
+		const day = input.config.roomDays[0];
+		day.adjudicatorWindows = [
+			{
+				adjudicatorId: "judge",
+				startTime: "08:30",
+				endTime: "09:40",
+				classIds: [concerto.id],
+			},
+			{
+				adjudicatorId: "judge",
+				startTime: "10:10",
+				endTime: "11:20",
+				classIds: [concerto.id],
+			},
+		];
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].eligibleRoomDays).toHaveLength(1);
+		expect(issueCodes(report.classes[0].issues)).not.toContain(
+			"insufficient-class-capacity",
+		);
+		day.adjudicatorWindows = [
+			{ ...day.adjudicatorWindows[0], endTime: "09:00" },
+			{ ...day.adjudicatorWindows[1], startTime: "09:00", endTime: "09:30" },
+		];
+		expect(
+			issueCodes(evaluateSchedulingCapacity(input).classes[0].issues),
+		).toContain("no-contiguous-class-time");
+	});
+
+	it("estimates an unsplit Concerto group across disjoint same-judge room windows", () => {
+		const input = inputFor();
+		const rule = { ...concertoRule, requiredPianoType: null };
+		input.schedule.rooms.push(studio);
+		input.config.classRules = [rule];
+		input.confirmedCounts[concerto.id] = 4;
+		input.config.roomDays = [
+			{
+				...withVerification(roomDay(wednesday), hall, concerto, rule),
+				adjudicatorWindows: [
+					{
+						adjudicatorId: "judge",
+						startTime: "08:30",
+						endTime: "09:40",
+						classIds: [concerto.id],
+					},
+				],
+			},
+			{
+				...withVerification(roomDay(wednesday, studio), studio, concerto, rule),
+				adjudicatorWindows: [
+					{
+						adjudicatorId: "judge",
+						startTime: "12:30",
+						endTime: "13:40",
+						classIds: [concerto.id],
+					},
+				],
+			},
+		];
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].wednesdayCapacityMinutes).toBe(140);
+		expect(issueCodes(report.classes[0].issues)).toContain(
+			"placement-group-estimate",
+		);
+		expect(issueCodes(report.classes[0].issues)).not.toContain(
+			"insufficient-class-capacity",
+		);
+		expect(issueCodes(report.issues)).not.toContain("shared-capacity-exceeded");
+		input.schedule.adjudicators.push({
+			id: "other",
+			name: "Other",
+			qualifiedClassIds: [concerto.id],
+		});
+		const studioWindow = input.config.roomDays[1].adjudicatorWindows?.[0];
+		if (studioWindow) studioWindow.adjudicatorId = "other";
+		const differentJudges = evaluateSchedulingCapacity(input);
+		expect(differentJudges.classes[0].wednesdayCapacityMinutes).toBe(70);
+		expect(issueCodes(differentJudges.classes[0].issues)).toContain(
+			"insufficient-class-capacity",
+		);
+	});
+
+	it("caps combined same-judge windows across rooms at 440 minutes per day", () => {
+		const input = inputFor();
+		input.schedule.rooms.push(studio);
+		const rule = { ...soloRule, requiredPianoType: null };
+		input.classes = [solo];
+		input.schedule.classes = [{ ...solo, classSubtypeId: "solo" }];
+		input.schedule.adjudicators[0].qualifiedClassIds = [solo.id];
+		input.config.classRules = [rule];
+		input.confirmedCounts = { [solo.id]: 18 };
+		input.config.roomDays = [
+			{
+				...withVerification(roomDay(wednesday), hall, solo, rule),
+				startTime: "08:00",
+				endTime: "12:30",
+				dayType: "half",
+				lunch: null,
+				breaks: [{ startTime: "10:00", endTime: "10:10" }],
+				adjudicatorWindows: [
+					{
+						adjudicatorId: "judge",
+						startTime: "08:00",
+						endTime: "12:30",
+						classIds: [solo.id],
+					},
+				],
+			},
+			{
+				...withVerification(roomDay(wednesday, studio), studio, solo, rule),
+				startTime: "13:00",
+				endTime: "18:00",
+				dayType: "half",
+				lunch: null,
+				breaks: [{ startTime: "15:00", endTime: "15:10" }],
+				adjudicatorWindows: [
+					{
+						adjudicatorId: "judge",
+						startTime: "13:00",
+						endTime: "18:00",
+						classIds: [solo.id],
+					},
+				],
+			},
+		];
+		const report = evaluateSchedulingCapacity(input);
+		expect(report.classes[0].eligibleCapacityMinutes).toBe(440);
+		expect(report.divisions[0].eligibleCapacityMinutes).toBe(440);
+		expect(
+			report.roomDays.map(({ adjudicatorMinutes }) => adjudicatorMinutes),
+		).toEqual([
+			[{ adjudicatorId: "judge", usableMinutes: 260 }],
+			[{ adjudicatorId: "judge", usableMinutes: 290 }],
+		]);
+		expect(issueCodes(report.issues)).toContain("shared-capacity-exceeded");
+	});
+});
+
 describe("proposed setup settings", () => {
 	it.each([
 		[7.5, 3, 5],
@@ -487,6 +761,7 @@ describe("scheduling resource and capacity validation", () => {
 				blockedMinutes: 0,
 				breakAndLunchMinutes: 50,
 				usableMinutes: 440,
+				adjudicatorMinutes: [{ adjudicatorId: "judge", usableMinutes: 440 }],
 			}),
 			expect.objectContaining({
 				date: wednesday,

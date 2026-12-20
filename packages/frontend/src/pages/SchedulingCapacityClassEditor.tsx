@@ -1,10 +1,15 @@
 import {
+	ADJUDICATOR_DAY_BUDGET_MINUTES,
+	effectiveSchedulingPlacementGroup,
 	effectiveSchedulingSectionLimits,
+	formatDurationSeconds,
 	inferClassTypeFromCode,
 	isWednesdayDeadlineCode,
+	resolveGenerationClassDateWindow,
 	resolveSchedulingClassDateWindow,
 	SCHEDULING_CLASS_DEFAULTS,
 	type SchedulingCapacityConfig,
+	schedulingSectionSeconds,
 } from "@festival/common";
 import { For, Show } from "solid-js";
 import { Button } from "../components/Button.js";
@@ -18,6 +23,7 @@ function normalizeCode(code: string): string {
 export function SchedulingCapacityClassEditor(props: {
 	rule: ClassRule;
 	performanceMinutes?: number;
+	confirmedCount: number;
 	wednesdayDeadlineDate: string | null;
 	onChange: (rule: ClassRule) => void;
 }) {
@@ -28,7 +34,10 @@ export function SchedulingCapacityClassEditor(props: {
 		);
 	const dateWindow = () =>
 		resolveSchedulingClassDateWindow(props.rule, props.wednesdayDeadlineDate);
+	const generationDateWindow = () =>
+		resolveGenerationClassDateWindow(props.rule, props.wednesdayDeadlineDate);
 	const sectionLimits = () => effectiveSchedulingSectionLimits(props.rule);
+	const placementGroup = () => effectiveSchedulingPlacementGroup(props.rule);
 
 	function changeCode(code: string) {
 		// Compare with the rule before typing so intermediate text cannot erase overrides.
@@ -181,6 +190,59 @@ export function SchedulingCapacityClassEditor(props: {
 					? "Default limits follow Scheduling Playing minutes."
 					: "Section limits use a staff override."}
 			</p>
+			<label class="field">
+				<span>Placement group size</span>
+				<select
+					value={
+						props.rule.maxSectionsPerPlacementGroup === undefined
+							? "default"
+							: props.rule.maxSectionsPerPlacementGroup === null
+								? "all"
+								: "limit"
+					}
+					onChange={(event) => {
+						const mode = event.currentTarget.value;
+						props.onChange({
+							...props.rule,
+							maxSectionsPerPlacementGroup:
+								mode === "default"
+									? undefined
+									: mode === "all"
+										? null
+										: (placementGroup().maxSectionsPerPlacementGroup ?? 2),
+						});
+					}}
+				>
+					<option value="default">Use class-type default</option>
+					<option value="all">All sections together</option>
+					<option value="limit">Limit sections per placement group</option>
+				</select>
+			</label>
+			<Show when={typeof props.rule.maxSectionsPerPlacementGroup === "number"}>
+				<label class="field">
+					<span>Maximum sections per placement group</span>
+					<input
+						type="number"
+						min="1"
+						step="1"
+						required
+						value={props.rule.maxSectionsPerPlacementGroup ?? ""}
+						onInput={(event) =>
+							props.onChange({
+								...props.rule,
+								maxSectionsPerPlacementGroup: event.currentTarget.valueAsNumber,
+							})
+						}
+					/>
+				</label>
+			</Show>
+			<p>
+				Effective placement group:{" "}
+				{placementGroup().maxSectionsPerPlacementGroup === null
+					? "all sections together"
+					: `up to ${placementGroup().maxSectionsPerPlacementGroup} sections`}
+				.
+			</p>
 			<div class="scheduling-capacity-fields">
 				<label class="field">
 					<span>Earliest finish date</span>
@@ -212,6 +274,36 @@ export function SchedulingCapacityClassEditor(props: {
 				</label>
 			</div>
 			<p>Both dates are inclusive. Clear a date to remove that limit.</p>
+			<Show when={isWednesdayDeadlineCode(props.rule.code)}>
+				<p>
+					Generation requires this class to finish by{" "}
+					{generationDateWindow().latestFinishDate ??
+						"the configured Wednesday deadline"}
+					.
+				</p>
+				<Show
+					when={
+						generationDateWindow().missingWednesday ||
+						generationDateWindow().inverted
+					}
+				>
+					<p role="alert">
+						The generation finish dates require a valid Wednesday deadline and a
+						nonempty date range.
+					</p>
+				</Show>
+				<Show
+					when={
+						dateWindow().latestFinishDate !==
+						generationDateWindow().latestFinishDate
+					}
+				>
+					<p>
+						The saved capacity date override is later or unrestricted.
+						Generation applies the Wednesday limit.
+					</p>
+				</Show>
+			</Show>
 			<Show
 				when={
 					props.wednesdayDeadlineDate &&
@@ -284,6 +376,18 @@ export function SchedulingCapacityClassEditor(props: {
 				/>
 			</label>
 			<Show when={inferClassTypeFromCode(props.rule.code) === "concerto"}>
+				<p>
+					{props.confirmedCount} confirmed entries require at least{" "}
+					{formatDurationSeconds(
+						schedulingSectionSeconds(
+							props.rule.playingMinutes,
+							props.rule.oralMinutes,
+							props.confirmedCount,
+						),
+					)}{" "}
+					before section gaps and placement-form time. The adjudicator-day
+					budget is {ADJUDICATOR_DAY_BUDGET_MINUTES} minutes.
+				</p>
 				<label class="class-checkbox-field">
 					<input
 						type="checkbox"

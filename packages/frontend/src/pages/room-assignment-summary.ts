@@ -1,6 +1,8 @@
 import {
+	ADJUDICATOR_DAY_BUDGET_MINUTES,
 	type DailyRoomAssignmentsResponse,
 	effectiveRoomDay,
+	effectiveSchedulingAdjudicatorWindows,
 	effectiveSchedulingDates,
 	roomSatisfiesPianoRequirement,
 	type SchedulingCapacityConfig,
@@ -41,6 +43,7 @@ export function describeAssignmentHours(
 	return {
 		time: `${settings.startTime}–${settings.endTime}`,
 		source: override ? "Room-day override" : "Festival default",
+		adjudicatorWindowCount: settings.adjudicatorWindows?.length,
 	};
 }
 
@@ -88,12 +91,8 @@ export function summarizeAdjudicationMinutes(
 	const catalog = new Map(classes.map((item) => [item.id, item]));
 	const rules = new Map(config.classRules.map((rule) => [rule.classId, rule]));
 	const judges = new Map(schedule.adjudicators.map((item) => [item.id, item]));
-	const assignments = new Map(
-		schedule.assignments.map((item) => [
-			JSON.stringify([item.date, item.roomId]),
-			item,
-		]),
-	);
+	const windows = effectiveSchedulingAdjudicatorWindows(capacity);
+	const minutesByJudgeDay = new Map<string, number>();
 	const summary: AdjudicationMinutesSummary = {
 		staffedRoomDays: 0,
 		countedRoomDays: 0,
@@ -109,21 +108,42 @@ export function summarizeAdjudicationMinutes(
 			continue;
 		}
 		summary.countedRoomDays += 1;
-		summary.netMinutes += day.usableMinutes;
-		const assignment = assignments.get(JSON.stringify([day.date, day.roomId]));
+		if (day.adjudicatorMinutes) {
+			for (const item of day.adjudicatorMinutes) {
+				const key = JSON.stringify([day.date, item.adjudicatorId]);
+				const previous = minutesByJudgeDay.get(key) ?? 0;
+				minutesByJudgeDay.set(
+					key,
+					Math.min(
+						ADJUDICATOR_DAY_BUDGET_MINUTES,
+						previous + item.usableMinutes,
+					),
+				);
+			}
+		} else {
+			summary.netMinutes += day.usableMinutes;
+		}
 		const room = rooms.get(day.roomId);
-		const qualified = judges.get(
-			assignment?.adjudicatorId ?? "",
-		)?.qualifiedClassIds;
+		const qualifiedClasses = new Set(
+			windows
+				.filter(
+					(window) => window.date === day.date && window.roomId === day.roomId,
+				)
+				.flatMap((window) =>
+					window.classIds.filter((id) =>
+						judges.get(window.adjudicatorId)?.qualifiedClassIds.includes(id),
+					),
+				),
+		);
 		const verified = effectiveRoomDay(
 			config,
 			day.date,
 			day.roomId,
 		)?.verifications;
-		const unverified = (assignment?.classIds ?? []).some((classId) => {
+		const unverified = [...qualifiedClasses].some((classId) => {
 			const catalogClass = catalog.get(classId);
 			const rule = rules.get(classId);
-			if (!catalogClass?.isActive || !qualified?.includes(classId)) {
+			if (!catalogClass?.isActive) {
 				return false;
 			}
 			return (
@@ -136,6 +156,10 @@ export function summarizeAdjudicationMinutes(
 		});
 		if (unverified) summary.equipmentUnverifiedRoomDays += 1;
 	}
+	summary.netMinutes += [...minutesByJudgeDay.values()].reduce(
+		(sum, minutes) => sum + minutes,
+		0,
+	);
 	return summary;
 }
 

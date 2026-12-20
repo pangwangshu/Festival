@@ -26,3 +26,33 @@ export function resolveSchedulingClassDateWindow(
 		),
 	};
 }
+
+/** Generation must enforce the named Concerto deadline even when a legacy
+ * capacity configuration has an explicit later or unrestricted finish date.
+ */
+export function resolveGenerationClassDateWindow(
+	rule: Pick<
+		SchedulingCapacityClassRule,
+		"code" | "earliestFinishDate" | "latestFinishDate"
+	>,
+	festivalWednesday: string | null,
+) {
+	const resolved = resolveSchedulingClassDateWindow(rule, festivalWednesday);
+	if (!isWednesdayDeadlineCode(rule.code)) return resolved;
+	const latestFinishDate =
+		festivalWednesday &&
+		(!resolved.latestFinishDate ||
+			resolved.latestFinishDate > festivalWednesday)
+			? festivalWednesday
+			: resolved.latestFinishDate;
+	return {
+		...resolved,
+		latestFinishDate,
+		missingWednesday: festivalWednesday === null,
+		inverted: Boolean(
+			resolved.earliestFinishDate &&
+				latestFinishDate &&
+				resolved.earliestFinishDate > latestFinishDate,
+		),
+	};
+}
